@@ -1,427 +1,57 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>iNaturalist Weekly Cladogram</title>
-<style>
-  :root { --bg:#0b0e12; --panel:#141920; --text:#e6edf3; --muted:#93a1b1; --accent:#5aa9e6; --grid:#1f2630; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; }
-  header {
-    padding: 16px 20px; background: linear-gradient(180deg, #111722, #0b0e12);
-    border-bottom: 1px solid #1b2230; position: sticky; top: 0; z-index: 5;
-  }
-  h1 { font-size: 18px; margin: 0 0 10px; letter-spacing: .5px; }
-  .controls { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 10px; align-items: end; }
-  .controls label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 6px; }
-  .controls input[type="text"], .controls input[type="date"] {
-    width: 100%; padding: 10px; border: 1px solid #243041; border-radius: 10px; background: #0f141c; color: var(--text);
-    outline: none;
-  }
-  .controls button {
-    padding: 11px 14px; border: 0; border-radius: 12px; background: var(--accent); color: #08121c; font-weight: 700; cursor: pointer;
-    transition: transform .04s ease;
-  }
-  .controls button:active { transform: translateY(1px); }
-  .status { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
-  #viz { position: relative; height: calc(100vh - 130px); }
-  svg { width: 100%; height: 100%; display: block; background: radial-gradient(1200px 800px at 40% -10%, #131a25 0, #0b0e12 58%); }
-  .link { fill: none; stroke: #38465c; stroke-opacity: 0.9; }
-  .node circle { fill: #d1e3ff; stroke: #89b8ff; stroke-opacity: 0.7; }
-  .node.leaf circle { fill: #ffe3d1; stroke: #ffc089; }
-  .label { font-size: 11px; fill: #cbd5e1; paint-order: stroke; stroke: #0b0e12; stroke-width: 3px; }
-  .hud {
-    position: absolute; right: 12px; top: 12px; background: var(--panel); border: 1px solid #1b2430; border-radius: 12px; padding: 12px 14px; font-size: 12px;
-    box-shadow: 0 10px 30px rgba(0,0,0,.25);
-  }
-  .hud div { margin: 3px 0; color: var(--muted); }
-  .grid line { stroke: var(--grid); stroke-width: 1; }
-  .tooltip {
-    position: absolute; pointer-events: none; padding: 8px 10px; background: #0d121a; border: 1px solid #1f2a3a;
-    border-radius: 10px; color: #e6edf3; font-size: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.25); opacity: 0; transition: opacity .1s ease;
-  }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>iNaturalist Cladogram – Weekly View</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- D3 (v7) from CDN -->
+  <script src="https://unpkg.com/d3@7/dist/d3.min.js"></script>
 </head>
 <body>
-<header>
-  <h1>iNaturalist Weekly Cladogram</h1>
-  <form id="form" class="controls">
-    <div>
-      <label for="username">iNat Username</label>
-      <input id="username" type="text" placeholder="e.g., andrew2285" required />
+  <header>
+    <h1>iNaturalist Cladogram · Weekly</h1>
+    <p class="sub">Leaves = Genus · Node size = # Species · Edge thickness = # Children</p>
+  </header>
+
+  <section class="controls">
+    <div class="field">
+      <label for="weekStart">Week start (YYYY-MM-DD)</label>
+      <input id="weekStart" type="date" />
     </div>
-    <div>
-      <label for="start">Week Start (YYYY-MM-DD)</label>
-      <input id="start" type="date" required />
+    <div class="field">
+      <label for="user">User (optional)</label>
+      <input id="user" type="text" placeholder="e.g., andrew2285" />
     </div>
-    <div>
-      <label for="end">Week End (auto +6 days)</label>
-      <input id="end" type="date" readonly />
+    <div class="field">
+      <label for="placeId">Place ID (optional)</label>
+      <input id="placeId" type="number" placeholder="e.g., 47 (DC)" />
     </div>
-    <div>
-      <label>&nbsp;</label>
-      <button type="submit">Render</button>
+    <div class="field">
+      <label for="taxonId">Taxon ID (optional)</label>
+      <input id="taxonId" type="number" placeholder="e.g., 47126 (Insects)" />
     </div>
-    <div>
-      <label>&nbsp;</label>
-      <button id="exportBtn" type="button" title="Download SVG">Export SVG</button>
-    </div>
-  </form>
-  <div class="status" id="status"></div>
-</header>
+    <button id="loadBtn">Load week</button>
+    <button id="demoBtn" class="ghost">Demo week (auto)</button>
+  </section>
 
-<div id="viz">
-  <div class="hud" id="hud">
-    <div><b>Nodes:</b> <span id="nodeCount">–</span></div>
-    <div><b>Edges:</b> <span id="edgeCount">–</span></div>
-    <div><b>Observations:</b> <span id="obsCount">–</span></div>
-  </div>
-  <div class="tooltip" id="tooltip"></div>
-</div>
+  <section class="legend">
+    <div><span class="dot"></span> Node size = number of distinct species recorded under each genus</div>
+    <div><span class="line"></span> Edge width = number of immediate children at source node</div>
+  </section>
 
-<script src="https://unpkg.com/d3@7"></script>
-<script>
-/** ==============================
- *  Helpers: dates, fetch, batches
- *  ============================== */
-const $ = sel => document.querySelector(sel);
-const fmt = d => d.toISOString().slice(0,10);
+  <main>
+    <div id="chart"></div>
+    <div id="status"></div>
+  </main>
 
-function addDays(iso, n) {
-  const d = new Date(iso + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + n);
-  return fmt(d);
-}
+  <footer>
+    <p>
+      Data: <a href="https://api.inaturalist.org/v1/docs/" target="_blank" rel="noreferrer">iNaturalist API</a> ·
+      <a href="https://github.com/" target="_blank" rel="noreferrer">Host on GitHub Pages</a>
+    </p>
+  </footer>
 
-function setStatus(msg) { $("#status").textContent = msg; }
-
-async function fetchAll(url, params, pageKey="page", perPageKey="per_page", perPage=200) {
-  // Simple paginator for iNat endpoints that use page/per_page
-  const acc = [];
-  let page = 1;
-  while (true) {
-    const u = new URL(url);
-    for (const [k,v] of Object.entries(params)) u.searchParams.set(k, v);
-    u.searchParams.set(pageKey, page);
-    u.searchParams.set(perPageKey, perPage);
-
-    const res = await fetch(u.toString(), { headers: { "Accept": "application/json" }});
-    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${u}`);
-    const j = await res.json();
-    const rows = j.results || j.taxa || [];
-    acc.push(...rows);
-    if (rows.length < perPage) break;
-    page += 1;
-    // Friendly pacing for public API
-    await new Promise(r => setTimeout(r, 80));
-  }
-  return acc;
-}
-
-async function fetchObservations({ user, d1, d2 }) {
-  // Verifiable obs in date observed range [d1,d2]
-  const url = "https://api.inaturalist.org/v1/observations";
-  const params = {
-    user_login: user,
-    d1, d2, // date observed
-    verifiable: "true",
-    order: "desc",
-    order_by: "observed_on",
-    locale: "en"
-  };
-  return await fetchAll(url, params);
-}
-
-async function fetchTaxaByIds(idList) {
-  // Batch-fetch /v1/taxa?ids=...; keep chunks sane to avoid URL length limits
-  const out = new Map();
-  const ids = [...new Set(idList)].filter(Boolean);
-  const chunkSize = 140; // conservative
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
-    const u = new URL("https://api.inaturalist.org/v1/taxa");
-    u.searchParams.set("ids", chunk.join(","));
-    u.searchParams.set("per_page", "200");
-    u.searchParams.set("locale", "en");
-    const res = await fetch(u.toString(), { headers: { "Accept": "application/json" }});
-    if (!res.ok) throw new Error(`Taxa fetch failed: ${res.status}`);
-    const j = await res.json();
-    for (const t of j.results || []) out.set(t.id, t);
-    await new Promise(r => setTimeout(r, 80));
-  }
-  return out;
-}
-
-/** ======================================
- *  Build taxonomic tree from observations
- *  ====================================== */
-function parseAncestryIds(taxon) {
-  // ancestry is slash-separated ids: "48460/1/2/.."
-  if (!taxon) return [];
-  const anc = (taxon.ancestry || "").split("/").map(s => +s).filter(Boolean);
-  return [...anc, taxon.id].filter(Boolean);
-}
-
-function buildEmptyNode(id) {
-  return { id, name: `Taxon ${id}`, rank: "unranked", common: "", children: new Map(), childSet: new Set(), childCount: 0 };
-}
-
-function treeToHierarchy(node) {
-  // Convert Map children -> array recursively for d3.hierarchy
-  const children = [...node.children.values()].map(treeToHierarchy);
-  return { ...node, children };
-}
-
-function computeChildCounts(node) {
-  node.childCount = node.children.size;
-  for (const child of node.children.values()) computeChildCounts(child);
-}
-
-function pruneSingletonChains(node) {
-  // Optional: compress chains of single-child nodes to reduce depth
-  // (keeps structure, but makes layout tidier)
-  while (node.children.size === 1) {
-    const onlyChild = node.children.values().next().value;
-    // Merge names smartly only if parent has no own observations; here we keep parent label to preserve rank stratification.
-    // Break if onlyChild is leaf
-    if (onlyChild.children.size === 0) break;
-    // Lift child's children up
-    node.children = onlyChild.children;
-    node.name = node.name; // keep
-    node.rank = node.rank; // keep
-    node.common = node.common || onlyChild.common;
-  }
-  for (const c of node.children.values()) pruneSingletonChains(c);
-}
-
-async function observationsToTaxonTree(observations) {
-  // 1) Gather all taxon id chains we will need to name
-  const paths = [];
-  const taxaSeen = new Set();
-  for (const o of observations) {
-    if (!o.taxon) continue;
-    const path = parseAncestryIds(o.taxon);
-    if (!path.length) continue;
-    paths.push(path);
-    path.forEach(id => taxaSeen.add(id));
-  }
-
-  // 2) Fetch taxa metadata (names/ranks) in batches
-  const taxaMap = await fetchTaxaByIds([...taxaSeen]);
-
-  // 3) Build a rooted tree under a fake "Life" node
-  const ROOT_ID = 0;
-  const root = { id: ROOT_ID, name: "Life", rank: "life", common: "", children: new Map(), childSet: new Set(), childCount: 0 };
-
-  const nodeIndex = new Map([[ROOT_ID, root]]); // id -> node
-  function ensureNode(id) {
-    if (!nodeIndex.has(id)) nodeIndex.set(id, buildEmptyNode(id));
-    return nodeIndex.get(id);
-  }
-
-  // 4) Stitch the ancestry path for each observation into the tree
-  for (const path of paths) {
-    let parent = root;
-    for (const id of path) {
-      const node = ensureNode(id);
-      if (!parent.children.has(id)) parent.children.set(id, node);
-      parent.childSet.add(id);
-      parent = node;
-    }
-  }
-
-  // 5) Fill taxon labels (name, rank, common) where we can
-  for (const [id, node] of nodeIndex.entries()) {
-    if (id === ROOT_ID) continue;
-    const t = taxaMap.get(id);
-    if (t) {
-      node.name = t.name || node.name;
-      node.rank = t.rank || node.rank;
-      node.common = t.preferred_common_name || t.english_common_name || "";
-    }
-  }
-
-  // 6) Compute child counts and (optionally) prune chainy sections
-  computeChildCounts(root);
-  pruneSingletonChains(root);
-
-  return root;
-}
-
-/** ===========================
- *  D3 rendering: cladogram UI
- *  =========================== */
-function renderCladogram(rootNode, opts = {}) {
-  const { width=1600, height=900, margin= {top: 60, right: 280, bottom: 60, left: 180} } = opts;
-  const svg = d3.select("#viz").append("svg");
-  const g = svg.append("g");
-
-  // Grid (light)
-  const grid = g.append("g").attr("class", "grid");
-  for (let x = margin.left; x < width - margin.right; x += 100) {
-    grid.append("line").attr("x1", x).attr("y1", margin.top).attr("x2", x).attr("y2", height - margin.bottom);
-  }
-  for (let y = margin.top; y < height - margin.bottom; y += 100) {
-    grid.append("line").attr("x1", margin.left).attr("y1", y).attr("x2", width - margin.right).attr("y2", y);
-  }
-
-  // Build d3 hierarchy and cluster (cladogram)
-  const root = d3.hierarchy(rootNode, d => d.children ? [...d.children.values()] : null);
-  const leaves = root.leaves();
-  const totalNodes = root.descendants().length;
-  const totalLinks = root.links().length;
-
-  // Sizing & scales
-  const cluster = d3.cluster().size([height - margin.top - margin.bottom, width - margin.left - margin.right]);
-  cluster(root);
-
-  const maxChild = d3.max(root.descendants(), d => d.data.childCount) || 1;
-  const rScale = d3.scaleSqrt().domain([0, maxChild + 1]).range([2.5, 14]);  // node radius
-  const wScale = d3.scaleSqrt().domain([0, maxChild + 1]).range([0.8, 5]);   // link stroke width
-
-  // Horizontal layout: x = vertical position, y = horizontal depth
-  function elbow(d) {
-    return `M${d.source.y + margin.left},${d.source.x + margin.top}
-            H${d.target.y + margin.left}
-            V${d.target.x + margin.top}`;
-  }
-
-  // Draw links
-  g.append("g")
-    .selectAll("path.link")
-    .data(root.links().filter(l => l.source.depth !== 0)) // skip Life->kingdom links width 0? keep them.
-    .join("path")
-    .attr("class", "link")
-    .attr("d", elbow)
-    .attr("stroke-width", d => wScale((d.target.data.childCount || 0) + 1));
-
-  // Draw nodes
-  const nodeG = g.append("g")
-    .selectAll("g.node")
-    .data(root.descendants())
-    .join("g")
-    .attr("class", d => "node" + (d.children ? "" : " leaf"))
-    .attr("transform", d => `translate(${d.y + margin.left},${d.x + margin.top})`);
-
-  nodeG.append("circle")
-    .attr("r", d => rScale((d.data.childCount || 0) + 1));
-
-  // Labels (common name if present; else scientific)
-  nodeG.append("text")
-    .attr("class", "label")
-    .attr("dy", "0.32em")
-    .attr("x", d => d.children ? -10 : 10)
-    .attr("text-anchor", d => d.children ? "end" : "start")
-    .text(d => {
-      const label = d.data.common ? `${d.data.common} (${d.data.name})` : d.data.name;
-      return d.depth === 0 ? "Life" : label;
-    });
-
-  // Tooltip
-  const tip = $("#tooltip");
-  nodeG.on("mouseenter", (e,d) => {
-      const s = d.data;
-      tip.style.opacity = 1;
-      tip.innerHTML = `
-        <div><b>${s.common ? s.common + " " : ""}${s.name}</b></div>
-        <div>Rank: ${s.rank}</div>
-        <div>Unique immediate children here: ${s.childCount}</div>
-        <div>Taxon ID: ${s.id}</div>
-      `;
-  }).on("mousemove", (e) => {
-      tip.style.left = (e.clientX + 12) + "px";
-      tip.style.top  = (e.clientY + 12) + "px";
-  }).on("mouseleave", () => { tip.style.opacity = 0; });
-
-  // Zoom/pan
-  const zoom = d3.zoom()
-    .scaleExtent([0.4, 3])
-    .on("zoom", (event) => {
-      g.attr("transform", event.transform);
-    });
-
-  svg.call(zoom).call(zoom.transform, d3.zoomIdentity);
-
-  // Resize handler
-  function resize() {
-    const { clientWidth, clientHeight } = document.querySelector("#viz");
-    svg.attr("width", clientWidth).attr("height", clientHeight);
-  }
-  resize();
-  window.addEventListener("resize", resize);
-
-  // HUD stats
-  $("#nodeCount").textContent = totalNodes;
-  $("#edgeCount").textContent = totalLinks;
-}
-
-function clearViz() {
-  d3.select("#viz").selectAll("svg").remove();
-}
-
-/** ==================
- *  Form interactions
- *  ================== */
-(function initForm() {
-  const userInput = $("#username");
-  const startInput = $("#start");
-  const endInput = $("#end");
-  const exportBtn = $("#exportBtn");
-
-  // Prefill with sensible defaults
-  userInput.value = "";
-  const today = new Date();
-  const startDefault = new Date(today);
-  startDefault.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7)); // last Monday (ISO week)
-  startInput.value = fmt(startDefault);
-  endInput.value = addDays(startInput.value, 6);
-
-  startInput.addEventListener("change", () => {
-    endInput.value = addDays(startInput.value, 6);
-  });
-
-  $("#form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const user = userInput.value.trim();
-    const d1 = startInput.value;
-    const d2 = endInput.value;
-    if (!user || !d1 || !d2) return;
-
-    clearViz();
-    setStatus("Fetching observations…");
-
-    try {
-      const obs = await fetchObservations({ user, d1, d2 });
-      $("#obsCount").textContent = obs.length;
-      if (obs.length === 0) {
-        setStatus("No observations found for that user and week.");
-        return;
-      }
-      setStatus(`Building taxonomic tree from ${obs.length} observations…`);
-      const tree = await observationsToTaxonTree(obs);
-
-      setStatus("Rendering cladogram…");
-      renderCladogram(tree);
-      setStatus("Done.");
-    } catch (err) {
-      console.error(err);
-      setStatus("Something went wrong. Open the console for details.");
-    }
-  });
-
-  exportBtn.addEventListener("click", () => {
-    const svg = document.querySelector("#viz svg");
-    if (!svg) return;
-    const serializer = new XMLSerializer();
-    const src = serializer.serializeToString(svg);
-    const blob = new Blob([src], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = "inat_cladogram.svg";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-})();
-</script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
